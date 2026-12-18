@@ -245,6 +245,11 @@ type Stats struct {
 	// Worker and Scheduler report whether they're running in this process.
 	Worker    bool
 	Scheduler bool
+	// WorkerConnection, WorkerQueues and WorkerConcurrency are what the
+	// worker works, and how many of its jobs run at once.
+	WorkerConnection  string
+	WorkerQueues      []string
+	WorkerConcurrency int
 	// Processed and Failed count the jobs the worker has run, and how many of
 	// them failed for good.
 	Processed int64
@@ -254,15 +259,19 @@ type Stats struct {
 // Stats returns what the application's parts are doing right now.
 func (h *Hearth) Stats() Stats {
 	connections, channels := h.sockets.counts()
+	s := h.current()
 
 	return Stats{
-		Sockets:          h.current().sockets,
-		Connections:      connections,
-		Channels:         channels,
-		DirectPublishing: h.sockets.attached.Load(),
-		Worker:           h.worker.Load(),
-		Scheduler:        h.scheduler.Load(),
-		Processed:        h.processed.Load(),
-		Failed:           h.failed.Load(),
+		Sockets:           s.sockets,
+		Connections:       connections,
+		Channels:          channels,
+		DirectPublishing:  h.sockets.attached.Load(),
+		Worker:            h.worker.Load(),
+		Scheduler:         h.scheduler.Load(),
+		WorkerConnection:  s.connection,
+		WorkerQueues:      slices.Clone(s.queues),
+		WorkerConcurrency: s.concurrency,
+		Processed:         h.processed.Load(),
+		Failed:            h.failed.Load(),
 	}
 }
