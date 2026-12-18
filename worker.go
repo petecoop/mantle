@@ -1,4 +1,4 @@
-package hearth
+package mantle
 
 import (
 	"context"
@@ -24,7 +24,7 @@ const maxErrorWait = 30 * time.Second
 // looks. Unlike queue:work, it starts no ticks (the server runs them) and
 // doesn't stop for queue:restart, which would only restart it into the same
 // code: restart the process instead.
-func (h *Hearth) work(ctx context.Context, c *console.Console) error {
+func (h *Mantle) work(ctx context.Context, c *console.Console) error {
 	s := h.current()
 	q := queue.From(ctx)
 	if err := q.CheckConnection(s.connection); err != nil {
@@ -35,7 +35,7 @@ func (h *Hearth) work(ctx context.Context, c *console.Console) error {
 		return err
 	}
 
-	// A connection hearth can't wake, such as sqs, is still worked: the
+	// A connection mantle can't wake, such as sqs, is still worked: the
 	// worker finds its jobs when it polls.
 	var woken <-chan struct{}
 	blocks := false
@@ -75,7 +75,7 @@ func (h *Hearth) work(ctx context.Context, c *console.Console) error {
 		case err != nil:
 			<-slots
 			errorWait = min(max(errorWait*2, time.Second), maxErrorWait)
-			h.print(func() { c.Errorf("hearth: couldn't reserve a job, trying again in %s: %v", errorWait, err) })
+			h.print(func() { c.Errorf("mantle: couldn't reserve a job, trying again in %s: %v", errorWait, err) })
 			sleep(ctx, errorWait)
 		case job == nil:
 			<-slots
@@ -96,10 +96,10 @@ func (h *Hearth) work(ctx context.Context, c *console.Console) error {
 }
 
 // process runs one job and prints how it went, as queue:work does.
-func (h *Hearth) process(ctx context.Context, worker *queue.Worker, job queue.Reserved, c *console.Console) {
+func (h *Mantle) process(ctx context.Context, worker *queue.Worker, job queue.Reserved, c *console.Console) {
 	processed, err := worker.Process(ctx, job)
 	if err != nil {
-		h.print(func() { c.Errorf("hearth: a job couldn't be settled: %v", err) })
+		h.print(func() { c.Errorf("mantle: a job couldn't be settled: %v", err) })
 		return
 	}
 	h.processed.Add(1)
@@ -135,7 +135,7 @@ func (h *Hearth) process(ctx context.Context, worker *queue.Worker, job queue.Re
 // finish waits for the jobs in progress up to the server's shutdown timeout.
 // A job still running then is left to its reservation, which lapses, so the
 // job runs again on the next start.
-func (h *Hearth) finish(ctx context.Context, running *sync.WaitGroup, c *console.Console) error {
+func (h *Mantle) finish(ctx context.Context, running *sync.WaitGroup, c *console.Console) error {
 	done := make(chan struct{})
 	go func() {
 		running.Wait()
@@ -146,14 +146,14 @@ func (h *Hearth) finish(ctx context.Context, running *sync.WaitGroup, c *console
 	select {
 	case <-done:
 	case <-time.After(timeout):
-		h.print(func() { c.Warnf("hearth: stopped waiting for the jobs in progress after %s.", timeout) })
+		h.print(func() { c.Warnf("mantle: stopped waiting for the jobs in progress after %s.", timeout) })
 	}
 
 	return nil
 }
 
 // print keeps the worker's lines whole when jobs finish together.
-func (h *Hearth) print(write func()) {
+func (h *Mantle) print(write func()) {
 	h.printing.Lock()
 	defer h.printing.Unlock()
 	write()

@@ -1,4 +1,4 @@
-package hearth
+package mantle
 
 import (
 	"context"
@@ -18,9 +18,9 @@ import (
 // Run builds the application from options and runs the command that the
 // process's arguments name, as laravel.Run does, and exits with its status.
 // When the process serves, it also runs the queue worker and the scheduler
-// beside the server, as the application's Hearth package says.
+// beside the server, as the application's Mantle package says.
 //
-// When options has no Hearth package, Run installs one with every part on.
+// When options has no Mantle package, Run installs one with every part on.
 func Run(options laravel.Options) {
 	h := installed(options.Packages)
 	if h == nil {
@@ -36,10 +36,10 @@ func Run(options laravel.Options) {
 	exit(err)
 }
 
-// installed returns the Hearth among packages, or nil.
-func installed(packages []laravel.Package) *Hearth {
+// installed returns the Mantle among packages, or nil.
+func installed(packages []laravel.Package) *Mantle {
 	for _, pkg := range packages {
-		if h, ok := pkg.(*Hearth); ok && h != nil {
+		if h, ok := pkg.(*Mantle); ok && h != nil {
 			return h
 		}
 	}
@@ -51,7 +51,7 @@ func installed(packages []laravel.Package) *Hearth {
 // scheduler run beside the server, and every part stops when the process is
 // told to: the server finishes its requests, the scheduler its tasks, and the
 // worker its jobs, each within the shutdown timeout.
-func (h *Hearth) run(app *laravel.App, args []string) error {
+func (h *Mantle) run(app *laravel.App, args []string) error {
 	h.bind(app.Context(context.Background()))
 	if !serving(args) {
 		return app.Run(context.Background())
@@ -72,20 +72,20 @@ func (h *Hearth) run(app *laravel.App, args []string) error {
 	defer stop()
 	// The server listens for the signals too. Once one comes, stop listening,
 	// so that a second one ends the process at once, as it does without
-	// hearth.
+	// mantle.
 	context.AfterFunc(ctx, stop)
 
 	c := console.New(nil, os.Stdout, os.Stderr)
-	c.Info("Hearth is running " + describe(s) + " in this process.")
+	c.Info("Mantle is running " + describe(s) + " in this process.")
 	if s.worker && s.workerOff != "" {
-		c.Info("Hearth's queue worker is off: " + s.workerOff + ".")
+		c.Info("Mantle's queue worker is off: " + s.workerOff + ".")
 	}
 
 	var parts sync.WaitGroup
 	if worker {
 		parts.Go(func() {
 			if err := h.work(app.Context(ctx), c); err != nil {
-				h.print(func() { c.Errorf("hearth: the queue worker stopped: %v", err) })
+				h.print(func() { c.Errorf("mantle: the queue worker stopped: %v", err) })
 			}
 		})
 	}
@@ -94,7 +94,7 @@ func (h *Hearth) run(app *laravel.App, args []string) error {
 			h.scheduler.Store(true)
 			defer h.scheduler.Store(false)
 			if err := app.Call(ctx, c, "schedule:work"); err != nil {
-				h.print(func() { c.Errorf("hearth: the scheduler stopped: %v", err) })
+				h.print(func() { c.Errorf("mantle: the scheduler stopped: %v", err) })
 			}
 		})
 	}

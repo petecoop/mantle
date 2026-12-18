@@ -1,4 +1,4 @@
-package hearth
+package mantle
 
 import (
 	"cmp"
@@ -64,8 +64,8 @@ type wakingDriver struct {
 }
 
 // driver returns the queue connection's waking driver, made once, or nil when
-// the connection isn't a database or redis one hearth can wake.
-func (h *Hearth) driver(cfg *config.Config, name string) *wakingDriver {
+// the connection isn't a database or redis one mantle can wake.
+func (h *Mantle) driver(cfg *config.Config, name string) *wakingDriver {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if d, ok := h.drivers[name]; ok {
@@ -104,7 +104,7 @@ func (h *Hearth) driver(cfg *config.Config, name string) *wakingDriver {
 
 // wakerFor returns the waker of the named connection, or nil when it doesn't
 // have one.
-func (h *Hearth) wakerFor(name string) *wakingDriver {
+func (h *Mantle) wakerFor(name string) *wakingDriver {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -117,7 +117,7 @@ func (h *Hearth) wakerFor(name string) *wakingDriver {
 // queue's. Run binds them as the application starts. A driver that can't be
 // made yet, such as on an application without a database, is made on first
 // use instead.
-func (h *Hearth) bind(ctx context.Context) {
+func (h *Mantle) bind(ctx context.Context) {
 	h.mu.Lock()
 	drivers := make([]*wakingDriver, 0, len(h.drivers))
 	for _, d := range h.drivers {
@@ -140,7 +140,7 @@ func (d *wakingDriver) driver(ctx context.Context) (inner queue.Driver, err erro
 
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			err = fmt.Errorf("hearth: the %s queue connection can't be used: %v", d.connection, recovered)
+			err = fmt.Errorf("mantle: the %s queue connection can't be used: %v", d.connection, recovered)
 		}
 	}()
 	d.inner = d.make(ctx)
@@ -206,7 +206,7 @@ func (d *wakingDriver) Sizes(ctx context.Context, name string) (queue.Sizes, err
 	}
 	sizer, ok := inner.(queue.Sizer)
 	if !ok {
-		return queue.Sizes{}, errors.New("hearth: the queue driver doesn't report its sizes")
+		return queue.Sizes{}, errors.New("mantle: the queue driver doesn't report its sizes")
 	}
 
 	return sizer.Sizes(ctx, name)

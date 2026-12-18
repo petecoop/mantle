@@ -1,4 +1,4 @@
-// Package hearth runs a whole Laravel for Go application in one process: the
+// Package mantle runs a whole Laravel for Go application in one process: the
 // web server, Laravel Echo's WebSockets, a queue worker and the scheduler. It's
 // meant for small deployments, such as an app on a home server, that would
 // rather run one binary than a web server, a Reverb server, a queue worker and
@@ -7,12 +7,12 @@
 // Install it in two places. Add it to the application's packages, which serves
 // the WebSockets and lets the queue wake its worker:
 //
-//	Packages: []laravel.Package{hearth.New()},
+//	Packages: []laravel.Package{mantle.New()},
 //
-// and start the application with hearth.Run instead of laravel.Run in main.go:
+// and start the application with mantle.Run instead of laravel.Run in main.go:
 //
 //	func main() {
-//		hearth.Run(bootstrap.Options())
+//		mantle.Run(bootstrap.Options())
 //	}
 //
 // When the binary serves (it's run with no command, or with serve), Run starts
@@ -23,19 +23,19 @@
 // Each part can be turned off with an option to [New], or at deploy time with
 // an environment variable, which wins over the option:
 //
-//	HEARTH_SOCKETS=false             serve no WebSockets (use a real Reverb server)
-//	HEARTH_WORKER=false              run no queue worker in the server
-//	HEARTH_SCHEDULER=false           run no scheduler in the server
-//	HEARTH_WORKER_CONNECTION=redis   the queue connection the worker works
-//	HEARTH_WORKER_QUEUES=high,default
-//	HEARTH_WORKER_CONCURRENCY=4      how many jobs run at once
-//	HEARTH_WORKER_POLL=3s            how often the worker looks for jobs that
+//	MANTLE_SOCKETS=false             serve no WebSockets (use a real Reverb server)
+//	MANTLE_WORKER=false              run no queue worker in the server
+//	MANTLE_SCHEDULER=false           run no scheduler in the server
+//	MANTLE_WORKER_CONNECTION=redis   the queue connection the worker works
+//	MANTLE_WORKER_QUEUES=high,default
+//	MANTLE_WORKER_CONCURRENCY=4      how many jobs run at once
+//	MANTLE_WORKER_POLL=3s            how often the worker looks for jobs that
 //	                                 other processes dispatched
 //
 // A job dispatched in the serving process wakes the worker straight away, on
 // the database and redis connections alike, so it starts in milliseconds
 // rather than at the worker's next poll.
-package hearth
+package mantle
 
 import (
 	"cmp"
@@ -51,9 +51,9 @@ import (
 	"go.laravel.com/queue"
 )
 
-// Hearth runs an application's parts in one process. Install it with
+// Mantle runs an application's parts in one process. Install it with
 // laravel.Options.Packages and start the application with [Run].
-type Hearth struct {
+type Mantle struct {
 	// options are the settings that New's options chose, before the
 	// environment's overrides.
 	options settings
@@ -99,7 +99,7 @@ type settings struct {
 type Option func(*settings)
 
 // WithoutSockets serves no WebSockets, for an application that broadcasts
-// through a Reverb server of its own. HEARTH_SOCKETS overrides it.
+// through a Reverb server of its own. MANTLE_SOCKETS overrides it.
 func WithoutSockets() Option {
 	return func(s *settings) { s.sockets = false }
 }
@@ -113,74 +113,74 @@ func WithoutDirectPublishing() Option {
 }
 
 // WithoutWorker runs no queue worker in the server, for when one runs in a
-// process of its own. HEARTH_WORKER overrides it.
+// process of its own. MANTLE_WORKER overrides it.
 func WithoutWorker() Option {
 	return func(s *settings) { s.worker = false }
 }
 
 // WithoutScheduler runs no scheduler in the server, for when cron or
-// schedule:work runs it. HEARTH_SCHEDULER overrides it.
+// schedule:work runs it. MANTLE_SCHEDULER overrides it.
 func WithoutScheduler() Option {
 	return func(s *settings) { s.scheduler = false }
 }
 
 // WorkerQueues makes the worker work connection's queues, in priority order,
 // rather than the default connection's queue. Empty queues mean the
-// connection's own queue. HEARTH_WORKER_CONNECTION and HEARTH_WORKER_QUEUES
+// connection's own queue. MANTLE_WORKER_CONNECTION and MANTLE_WORKER_QUEUES
 // override them.
 func WorkerQueues(connection string, queues ...string) Option {
 	return func(s *settings) { s.connection, s.queues = connection, queues }
 }
 
 // WorkerConcurrency sets how many jobs the worker runs at once, 1 by default.
-// HEARTH_WORKER_CONCURRENCY overrides it.
+// MANTLE_WORKER_CONCURRENCY overrides it.
 func WorkerConcurrency(jobs int) Option {
 	return func(s *settings) { s.concurrency = jobs }
 }
 
 // WorkerPoll sets how often an idle worker looks for jobs it wasn't woken for:
 // ones another process dispatched, such as a console command. It's 3 seconds
-// by default. HEARTH_WORKER_POLL overrides it.
+// by default. MANTLE_WORKER_POLL overrides it.
 func WorkerPoll(every time.Duration) Option {
 	return func(s *settings) { s.poll = every }
 }
 
 // New returns the package to install in the application, with every part on.
-func New(options ...Option) *Hearth {
+func New(options ...Option) *Mantle {
 	s := settings{sockets: true, direct: true, worker: true, scheduler: true, concurrency: 1, poll: 3 * time.Second}
 	for _, option := range options {
 		option(&s)
 	}
 
-	return &Hearth{options: s, settings: s, drivers: map[string]*wakingDriver{}, sockets: newSockets()}
+	return &Mantle{options: s, settings: s, drivers: map[string]*wakingDriver{}, sockets: newSockets()}
 }
 
-// From returns the Hearth installed on ctx's application.
-func From(ctx context.Context) *Hearth {
-	return laravel.ServicesOf[*Hearth](ctx)
+// From returns the Mantle installed on ctx's application.
+func From(ctx context.Context) *Mantle {
+	return laravel.ServicesOf[*Mantle](ctx)
 }
 
 // Register serves the WebSockets and makes the database and redis queue
 // connections wake the worker. Laravel may call it more than once, and each
 // call registers the same things.
-func (h *Hearth) Register(app *laravel.Registrar) error {
+func (h *Mantle) Register(app *laravel.Registrar) error {
 	cfg, env := app.Config(), app.Env()
 
 	s := h.options
-	s.sockets = env.Bool("HEARTH_SOCKETS", s.sockets)
-	s.worker = env.Bool("HEARTH_WORKER", s.worker)
-	s.scheduler = env.Bool("HEARTH_SCHEDULER", s.scheduler)
-	s.connection = env.String("HEARTH_WORKER_CONNECTION", s.connection)
-	if queues := env.List("HEARTH_WORKER_QUEUES"); len(queues) > 0 {
+	s.sockets = env.Bool("MANTLE_SOCKETS", s.sockets)
+	s.worker = env.Bool("MANTLE_WORKER", s.worker)
+	s.scheduler = env.Bool("MANTLE_SCHEDULER", s.scheduler)
+	s.connection = env.String("MANTLE_WORKER_CONNECTION", s.connection)
+	if queues := env.List("MANTLE_WORKER_QUEUES"); len(queues) > 0 {
 		s.queues = queues
 	}
-	s.concurrency = env.Int("HEARTH_WORKER_CONCURRENCY", s.concurrency)
-	s.poll = env.Value("HEARTH_WORKER_POLL", s.poll, time.ParseDuration)
+	s.concurrency = env.Int("MANTLE_WORKER_CONCURRENCY", s.concurrency)
+	s.poll = env.Value("MANTLE_WORKER_POLL", s.poll, time.ParseDuration)
 	if s.concurrency < 1 || s.concurrency > 65535 {
-		return fmt.Errorf("hearth: the worker's concurrency is %d, but it must be from 1 to 65535", s.concurrency)
+		return fmt.Errorf("mantle: the worker's concurrency is %d, but it must be from 1 to 65535", s.concurrency)
 	}
 	if s.poll <= 0 {
-		return fmt.Errorf("hearth: the worker's poll interval is %s, but it must be more than zero", s.poll)
+		return fmt.Errorf("mantle: the worker's poll interval is %s, but it must be more than zero", s.poll)
 	}
 
 	if s.connection == "" {
@@ -190,7 +190,7 @@ func (h *Hearth) Register(app *laravel.Registrar) error {
 	switch {
 	case !s.worker:
 	case !ok:
-		return fmt.Errorf("hearth: the worker's queue connection %q isn't in config.Queue.Connections", s.connection)
+		return fmt.Errorf("mantle: the worker's queue connection %q isn't in config.Queue.Connections", s.connection)
 	case conn.Driver == "sync":
 		s.workerOff = fmt.Sprintf("the %s queue connection runs each job as it's dispatched", s.connection)
 	case conn.Driver == "discard":
@@ -224,7 +224,7 @@ func (h *Hearth) Register(app *laravel.Registrar) error {
 }
 
 // current returns the settings that Register worked out.
-func (h *Hearth) current() settings {
+func (h *Mantle) current() settings {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -257,7 +257,7 @@ type Stats struct {
 }
 
 // Stats returns what the application's parts are doing right now.
-func (h *Hearth) Stats() Stats {
+func (h *Mantle) Stats() Stats {
 	connections, channels := h.sockets.counts()
 	s := h.current()
 

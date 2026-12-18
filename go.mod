@@ -1,4 +1,4 @@
-module github.com/petecoop/hearth
+module github.com/petecoop/mantle
 
 go 1.27
 

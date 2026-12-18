@@ -1,4 +1,4 @@
-package hearth
+package mantle
 
 import (
 	"context"
@@ -54,7 +54,7 @@ func noted(t *testing.T) chan int {
 
 // newApp builds an application on a fresh SQLite database with the queue's
 // tables, installing h unless it's nil.
-func newApp(t *testing.T, database string, h *Hearth, vars map[string]string) *laravel.App {
+func newApp(t *testing.T, database string, h *Mantle, vars map[string]string) *laravel.App {
 	t.Helper()
 	env := map[string]string{
 		"APP_ENV":          "local",
@@ -87,7 +87,7 @@ func newApp(t *testing.T, database string, h *Hearth, vars map[string]string) *l
 }
 
 // startWorker runs h's worker until the test ends, and waits for it to stop.
-func startWorker(t *testing.T, app *laravel.App, h *Hearth) {
+func startWorker(t *testing.T, app *laravel.App, h *Mantle) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(app.Context(context.Background()))
 	done := make(chan error, 1)
@@ -220,10 +220,10 @@ func TestTheEnvironmentOverridesTheOptions(t *testing.T) {
 	path := database(t)
 	h := New(WithoutScheduler(), WorkerConcurrency(2))
 	newApp(t, path, h, map[string]string{
-		"HEARTH_SCHEDULER":          "true",
-		"HEARTH_WORKER_QUEUES":      "high,default",
-		"HEARTH_WORKER_CONCURRENCY": "5",
-		"HEARTH_WORKER_POLL":        "750ms",
+		"MANTLE_SCHEDULER":          "true",
+		"MANTLE_WORKER_QUEUES":      "high,default",
+		"MANTLE_WORKER_CONCURRENCY": "5",
+		"MANTLE_WORKER_POLL":        "750ms",
 	})
 
 	s := h.current()
@@ -256,11 +256,11 @@ func TestTurningTheWorkerOffLeavesTheQueueAlone(t *testing.T) {
 }
 
 // TestARedisDispatchWakesTheWorker runs against the Redis server that
-// HEARTH_TEST_REDIS_URL names, such as redis://127.0.0.1:6390/0.
+// MANTLE_TEST_REDIS_URL names, such as redis://127.0.0.1:6390/0.
 func TestARedisDispatchWakesTheWorker(t *testing.T) {
-	url := os.Getenv("HEARTH_TEST_REDIS_URL")
+	url := os.Getenv("MANTLE_TEST_REDIS_URL")
 	if url == "" {
-		t.Skip("set HEARTH_TEST_REDIS_URL to run against Redis")
+		t.Skip("set MANTLE_TEST_REDIS_URL to run against Redis")
 	}
 	path := database(t)
 	h := New(WithoutSockets(), WithoutScheduler(), WorkerPoll(time.Minute))

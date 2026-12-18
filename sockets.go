@@ -1,4 +1,4 @@
-package hearth
+package mantle
 
 import (
 	"context"
@@ -103,7 +103,7 @@ func (h *sockets) Publish(ctx context.Context, message broadcast.Message) error 
 
 	switch {
 	case !ok:
-		return fmt.Errorf("hearth: there's no broadcast connection named %q", message.Connection)
+		return fmt.Errorf("mantle: there's no broadcast connection named %q", message.Connection)
 	case own:
 		channels := make([]string, len(message.Channels))
 		for i, c := range message.Channels {
