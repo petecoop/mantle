@@ -1,4 +1,4 @@
-module example.com/hearth
+module github.com/petecoop/hearth
 
 go 1.27
 

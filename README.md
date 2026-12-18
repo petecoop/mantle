@@ -9,6 +9,10 @@ Run a whole Laravel for Go app in one process: the web server, Laravel Echo's We
 
 ## Install
 
+```
+go get github.com/petecoop/hearth@latest
+```
+
 Add the package in `bootstrap/app.go`:
 
 ```go
