@@ -1,19 +1,14 @@
-# mantle
+Run a Laravel for Go app as one process, including the web server, WebSockets, queue worker and scheduler.
 
-Run a Laravel for Go app as one process, including the web server, Websockets, Queue workers and the Scheduler.
+For small, single-server deployments, you can enjoy all the components of Laravel without managing several processes.
 
-For small simple single-server deployments you can enjoy all the components of Laravel without managing several processes.
-
-## What
-
-| Part | Replaces | What runs | What changes |
+|  | Replaces | What runs | What changes |
 |---|---|---|---|
 | [WebSockets](#websockets) | `reverb:start` | Mantle's own Pusher-protocol server | Shares the app's port; supports fewer features than Reverb |
 | [Queue worker](#queue-worker) | `queue:work` | Mantle's loop around Laravel's worker | Jobs queued by the server start at once, not at the next poll; ignores `queue:restart` and `queue:pause` |
 | [Scheduler](#scheduler) | cron or `schedule:work` | Laravel's `schedule:work` | Runs inside the server |
 
-Your jobs, events, schedule and Echo code stay the same. You can turn off any
-part and run Laravel's own command for it instead.
+Your jobs, events, schedule and Echo code stay the same. You can turn off any part and run Laravel's own command for it instead.
 
 ## Install
 
@@ -68,18 +63,18 @@ You can generate a random app ID, key and secret with:
 laravel mantle:key
 ```
 
-With any other broadcast connection, mantle serves no WebSockets.
+With any other broadcast connection, Mantle serves no WebSockets.
 
 | Option | Variable | Default | |
 |---|---|---|---|
 | `WithoutSockets()` | `MANTLE_SOCKETS` | `true` | Serve Echo's WebSockets. |
-| `WithoutDirectPublishing()` | | on | Deliver the server's own broadcasts in memory rather than over HTTP. Only tests should need to turn this off: see [Limits](#limits). |
+| `WithoutDirectPublishing()` | | on | Deliver the server's own broadcasts in memory rather than over HTTP. Turn it off in tests that serve the WebSockets and use `broadcasttest.New`. |
 
 To use a separate Reverb server, set `MANTLE_SOCKETS=false` and set the env variables up for that.
 
 ### Queue worker
 
-Jobs dispatched in the same process start almost instantly. As the server and worker share the same process dispatching a job pokes the worker awake so it doesn't need to wait for the usual 3s poll time used by `queue:work`.
+Jobs dispatched in the same process start almost instantly. As the server and worker share the same process, dispatching a job pokes the worker awake, so it doesn't need to wait for the usual 3s poll time used by `queue:work`.
 
 The worker works your default queue connection with a concurrency of 1. To change that:
 
