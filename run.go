@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/console"
@@ -22,6 +23,11 @@ import (
 //
 // When options has no Mantle package, Run installs one with every part on.
 func Run(options laravel.Options) {
+	if printsKey(os.Args[1:]) {
+		exit((&keyCommand{}).Run(context.Background(), console.New(nil, os.Stdout, os.Stderr)))
+		return
+	}
+
 	h := installed(options.Packages)
 	if h == nil {
 		h = New()
@@ -91,9 +97,10 @@ func (h *Mantle) run(app *laravel.App, args []string) error {
 	}
 	if s.scheduler {
 		parts.Go(func() {
-			h.scheduler.Store(true)
-			defer h.scheduler.Store(false)
-			if err := app.Call(ctx, c, "schedule:work"); err != nil {
+			err := h.schedule(ctx, c, app.Config().Server.ShutdownTimeout, func() error {
+				return app.Call(ctx, c, "schedule:work")
+			})
+			if err != nil {
 				h.print(func() { c.Errorf("mantle: the scheduler stopped: %v", err) })
 			}
 		})
@@ -106,6 +113,32 @@ func (h *Mantle) run(app *laravel.App, args []string) error {
 	parts.Wait()
 
 	return err
+}
+
+// schedule runs the scheduler, which work does until ctx ends, then waits for
+// the tasks in progress up to timeout. schedule:work itself waits for them
+// without a limit, so a task that never ended would keep the process alive.
+// A task still running then ends with the process, unless it's a command,
+// which has a process of its own.
+func (h *Mantle) schedule(ctx context.Context, c *console.Console, timeout time.Duration, work func() error) error {
+	h.scheduler.Store(true)
+	defer h.scheduler.Store(false)
+
+	stopped := make(chan error, 1)
+	go func() { stopped <- work() }()
+
+	select {
+	case err := <-stopped:
+		return err
+	case <-ctx.Done():
+	}
+	select {
+	case err := <-stopped:
+		return err
+	case <-time.After(timeout):
+		h.print(func() { c.Warnf("mantle: stopped waiting for the scheduled tasks in progress after %s.", timeout) })
+		return nil
+	}
 }
 
 // serving reports whether args run the server: no command, or serve.

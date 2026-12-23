@@ -318,6 +318,31 @@ func TestCacheChannelsReplayTheirLatestEvent(t *testing.T) {
 	}
 }
 
+func TestCacheChannelsAreForgottenOnceEmpty(t *testing.T) {
+	h, server := serve(t)
+	h.deliver("ScoreChanged", []string{"cache-scores"}, `{"score":1}`, "")
+	if _, channels := h.counts(); channels != 0 {
+		t.Errorf("publishing to nobody left %d channels, want none", channels)
+	}
+
+	leaver, closer := dial(t, server), dial(t, server)
+	for _, c := range []*client{leaver, closer} {
+		c.subscribe("cache-"+c.socket, nil)
+		c.expect("pusher:cache_miss")
+		h.deliver("ScoreChanged", []string{"cache-" + c.socket}, `{"score":2}`, "")
+		c.expect("ScoreChanged")
+	}
+	leaver.send(map[string]any{"event": "pusher:unsubscribe", "data": map[string]any{"channel": "cache-" + leaver.socket}})
+	closer.conn.CloseNow()
+	waitFor(t, func() bool {
+		_, channels := h.counts()
+		return channels == 0
+	})
+
+	leaver.subscribe("cache-"+leaver.socket, nil)
+	leaver.expect("pusher:cache_miss")
+}
+
 func TestPingsAreAnswered(t *testing.T) {
 	_, server := serve(t)
 	c := dial(t, server)

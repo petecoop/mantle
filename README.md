@@ -1,11 +1,19 @@
 # mantle
 
-Run a whole Laravel for Go app in one process: the web server, Laravel Echo's WebSockets, a queue worker and the scheduler, from one binary. It's meant for small deployments, such as an app on a home server, where a separate Reverb server, a `queue:work` process, a cron entry and Redis are more moving parts than the app needs.
+Run a Laravel for Go app as one process, including the web server, Websockets, Queue workers and the Scheduler.
 
-```
-./app            # the server, WebSockets, a queue worker and the scheduler
-./app migrate    # every other command runs exactly as before
-```
+For small simple single-server deployments you can enjoy all the components of Laravel without managing several processes.
+
+## What
+
+| Part | Replaces | What runs | What changes |
+|---|---|---|---|
+| [WebSockets](#websockets) | `reverb:start` | Mantle's own Pusher-protocol server | Shares the app's port; supports fewer features than Reverb |
+| [Queue worker](#queue-worker) | `queue:work` | Mantle's loop around Laravel's worker | Jobs queued by the server start at once, not at the next poll; ignores `queue:restart` and `queue:pause` |
+| [Scheduler](#scheduler) | cron or `schedule:work` | Laravel's `schedule:work` | Runs inside the server |
+
+Your jobs, events, schedule and Echo code stay the same. You can turn off any
+part and run Laravel's own command for it instead.
 
 ## Install
 
@@ -27,7 +35,22 @@ func main() {
 }
 ```
 
-For the WebSockets, keep the stock reverb broadcast connection and point it at the app itself:
+## Usage
+
+Every part is on by default. Configure them with options to `mantle.New` in `bootstrap/app.go`, or with environment variables at deploy time. The environment wins over the code.
+
+```go
+Packages: []laravel.Package{
+	mantle.New(
+		mantle.WorkerConcurrency(4),
+		mantle.WithoutScheduler(),
+	),
+},
+```
+
+### WebSockets
+
+Mantle uses Laravel's own `reverb` broadcast connection, so it's configured with the same `REVERB_*` env variables:
 
 ```dotenv
 BROADCAST_CONNECTION=reverb
@@ -36,70 +59,62 @@ REVERB_APP_ID=my-app
 REVERB_APP_KEY=...
 REVERB_APP_SECRET=...
 REVERB_HOST=localhost
-REVERB_PORT=8000        # the app's own port
+REVERB_PORT=8000
 ```
 
-Since the server runs the worker, `laravel dev` (the `dev` script in `package.json`) no longer needs its separate queue process.
+You can generate a random app ID, key and secret with:
 
-## Turning parts on and off
+```
+laravel mantle:key
+```
 
-Every part is on by default. Turn one off in code:
+With any other broadcast connection, mantle serves no WebSockets.
+
+| Option | Variable | Default | |
+|---|---|---|---|
+| `WithoutSockets()` | `MANTLE_SOCKETS` | `true` | Serve Echo's WebSockets. |
+| `WithoutDirectPublishing()` | | on | Deliver the server's own broadcasts in memory rather than over HTTP. Only tests should need to turn this off: see [Limits](#limits). |
+
+To use a separate Reverb server, set `MANTLE_SOCKETS=false` and set the env variables up for that.
+
+### Queue worker
+
+Jobs dispatched in the same process start almost instantly. As the server and worker share the same process dispatching a job pokes the worker awake so it doesn't need to wait for the usual 3s poll time used by `queue:work`.
+
+The worker works your default queue connection with a concurrency of 1. To change that:
 
 ```go
 mantle.New(
-	mantle.WithoutScheduler(),               // cron runs schedule:run instead
-	mantle.WorkerQueues("database", "high", "default"),
+	mantle.WorkerConnection("redis"),
+	mantle.WorkerQueues("high", "default", "large"),
 	mantle.WorkerConcurrency(4),
 )
 ```
 
-Or at deploy time. The environment wins over the code:
+| Option | Variable | Default | |
+|---|---|---|---|
+| `WithoutWorker()` | `MANTLE_WORKER` | `true` | Run a queue worker in the server. |
+| `WorkerConnection(name)` | `MANTLE_WORKER_CONNECTION` | `QUEUE_CONNECTION` | The queue connection to work. |
+| `WorkerQueues(queues...)` | `MANTLE_WORKER_QUEUES` | the connection's queue | Queues in priority order, such as `high,default`. |
+| `WorkerConcurrency(jobs)` | `MANTLE_WORKER_CONCURRENCY` | `1` | How many jobs run at once. |
+| `WorkerPoll(every)` | `MANTLE_WORKER_POLL` | `3s` | How often an idle worker looks for jobs that *other* processes dispatched. |
 
-| Variable | Default | |
-|---|---|---|
-| `MANTLE_SOCKETS` | `true` | Serve Echo's WebSockets. Off, or with a non-reverb broadcast connection, nothing is served. |
-| `MANTLE_WORKER` | `true` | Run a queue worker in the server. |
-| `MANTLE_SCHEDULER` | `true` | Run the scheduler (`schedule:work`) in the server. |
-| `MANTLE_WORKER_CONNECTION` | `QUEUE_CONNECTION` | The queue connection the worker works. |
-| `MANTLE_WORKER_QUEUES` | the connection's queue | Queues in priority order, such as `high,default`. |
-| `MANTLE_WORKER_CONCURRENCY` | `1` | How many jobs run at once. |
-| `MANTLE_WORKER_POLL` | `3s` | How often an idle worker looks for jobs that *other* processes dispatched. |
+A `sync` or `discard` queue connection turns the worker off by itself.
 
-Each part's own command still works, so you can split one out later: set `MANTLE_WORKER=false` and run `./app queue:work` as its own service, and so on. A `sync` or `discard` queue connection turns the worker off by itself.
+Since the server runs the worker, `laravel dev` (the `dev` script in `package.json`) no longer needs its separate queue process.
 
-## How it works
+To run the worker as its own service, set `MANTLE_WORKER=false` and run `./app queue:work`.
 
-**WebSockets.** A from-scratch Pusher-protocol server (the protocol Echo and pusher-js speak) on the app's own routes, at the paths Reverb uses: `/app/{key}` for browsers and `/apps/{id}/...` for the HTTP API. Private and presence channels are signed by the framework's reverb connection and checked with the same secret. Broadcasts made in the server process, by requests, in-process jobs or scheduled tasks, go to the browsers in memory. Other processes, such as `./app some:command`, publish over the HTTP API as they would to Reverb.
+### Scheduler
 
-**The queue worker** runs jobs through the framework's own `queue.Worker`, exactly as `queue:work` does: the same retries, backoff, failed jobs, batches, chains and workflows. It differs in how it finds jobs:
+Your app's schedule runs as it is, with no cron entry.
 
-- `queue:work` asks the queue for a job and, when there's none, sleeps for `--sleep` (3 seconds) before asking again. So a job waits up to 3 seconds. That's true on Redis too, unless the connection sets `BlockFor`.
-- Mantle wraps the `database` and `redis` connections around the framework's own drivers, so jobs are stored exactly as before. When this process pushes a job, the wrapper wakes the worker at once, and when the job has a delay, it wakes the worker when the job is due. Dispatch to start takes about 1 ms on SQLite and 0.3 ms on Redis.
-- Jobs dispatched by other processes (a console command, say) are found when the worker polls, every `MANTLE_WORKER_POLL`. On a redis connection with `BlockFor` set, they're found at once too, because the worker waits on Redis's own blocking pop.
+| Option | Variable | Default | |
+|---|---|---|---|
+| `WithoutScheduler()` | `MANTLE_SCHEDULER` | `true` | Run the scheduler in the server. |
 
-**The scheduler** is the framework's `schedule:work`: it runs due tasks at the top of every minute, as cron would.
+To run it separately, set `MANTLE_SCHEDULER=false`, then run `./app schedule:work` as its own service or `./app schedule:run` from cron every minute.
 
-**Shutdown.** On SIGINT or SIGTERM, the server finishes its requests, the scheduler its tasks and the worker its jobs, each within `SERVER_SHUTDOWN_TIMEOUT`. A job still running then is picked up again after the next start, once its reservation lapses. A second signal ends the process at once.
+### Stats
 
-## Why not just run `queue:work` in a goroutine
-
-That works, and mantle's first prototype did it, but:
-
-- **Ticks would run twice.** `serve` and `queue:work` each start every tick, and in one process that means two runs per interval.
-- **Restarting the worker could break the server.** The app tracks background work (`r.Background`, ticks) in one place. When `queue:work` stops, for example after `queue:restart`, it waits for *all* of the app's background work, and if that takes longer than the shutdown timeout, it cancels it for the rest of the process's life.
-- **Jobs would still wait up to 3 seconds.** `queue:work` sleeps between polls, and nothing in the process can wake it.
-
-Mantle's worker starts no ticks, has nothing to restart, and is woken by the queue.
-
-## Limits
-
-- **Run one server process.** The WebSocket connections and the worker's wake-ups live in this process's memory. Two copies would each hold their own browsers, and each would run the scheduler (use `OnOneRunner()` on tasks if that could happen, such as while two deploys overlap).
-- **`queue:restart` and `queue:pause` don't reach mantle's worker.** Restart the process to load new code.
-- **Retries wait for the poll.** A job released with a backoff is found at the next poll after it's due, not the moment it's due.
-- **Direct publishing uses the broadcaster's fake slot.** Laravel for Go has no hook for a custom broadcast connection, so the server installs the hub with `broadcast.From(ctx).Fake(...)`. The hub still routes each message by its connection, so `BroadcastVia("log")` and similar behave. A test that serves the WebSockets for real and then calls `broadcasttest.New` would find the slot taken: pass `mantle.WithoutDirectPublishing()`.
-- **SQLite has one writer.** Requests, the worker and the scheduler share it. Fine at this scale; move to Postgres when it isn't.
-- **Inertia SSR** is a Node server, so it can't run here. Without it, pages render in the browser.
-
-## Stats
-
-`mantle.From(ctx).Stats()` reports the open WebSocket connections and channels, whether the worker and scheduler are running, and how many jobs the worker has processed and failed. That's handy for a status page or health check.
+`mantle.From(ctx).Stats()` reports the open WebSocket connections and channels, whether the worker and scheduler are running, and how many jobs the worker has processed and failed.

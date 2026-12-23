@@ -1,0 +1,16 @@
+{
+    "git": {
+        "commit": false,
+        "requireBranch": "main",
+        "requireCommits": true,
+        "tagName": "v${version}"
+    },
+    "github": {
+        "release": true,
+        "web": true
+    },
+    "npm": false,
+    "hooks": {
+        "before:init": ["go vet ./...", "go test ./..."]
+    }
+}

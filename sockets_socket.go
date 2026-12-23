@@ -322,7 +322,10 @@ func (h *sockets) leave(s *socket, name string) {
 		data, _ := json.Marshal(map[string]json.RawMessage{"user_id": left.id})
 		c.broadcast(internalEvent("pusher_internal:member_removed", data, name), "")
 	}
-	if len(c.subscribers) == 0 && !c.caches {
+	// A cache channel goes too, with its event, as on Reverb: anyone may
+	// subscribe to a public one, so keeping them would let the hub grow
+	// without limit.
+	if len(c.subscribers) == 0 {
 		delete(h.channels, name)
 	}
 }
@@ -364,11 +367,7 @@ func (h *sockets) deliver(event string, channels []string, data, except string) 
 		frame, _ := json.Marshal(map[string]string{"event": event, "channel": name, "data": data})
 		c := h.channels[name]
 		if c == nil {
-			if !newChannel(name).caches {
-				continue
-			}
-			c = newChannel(name)
-			h.channels[name] = c
+			continue
 		}
 		if c.caches {
 			c.cached = frame

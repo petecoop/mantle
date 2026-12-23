@@ -124,12 +124,17 @@ func WithoutScheduler() Option {
 	return func(s *settings) { s.scheduler = false }
 }
 
-// WorkerQueues makes the worker work connection's queues, in priority order,
-// rather than the default connection's queue. Empty queues mean the
-// connection's own queue. MANTLE_WORKER_CONNECTION and MANTLE_WORKER_QUEUES
-// override them.
-func WorkerQueues(connection string, queues ...string) Option {
-	return func(s *settings) { s.connection, s.queues = connection, queues }
+// WorkerConnection makes the worker work the named queue connection, rather
+// than the default one. MANTLE_WORKER_CONNECTION overrides it.
+func WorkerConnection(name string) Option {
+	return func(s *settings) { s.connection = name }
+}
+
+// WorkerQueues makes the worker work these queues of its connection, in
+// priority order, rather than the connection's own queue.
+// MANTLE_WORKER_QUEUES overrides it.
+func WorkerQueues(queues ...string) Option {
+	return func(s *settings) { s.queues = queues }
 }
 
 // WorkerConcurrency sets how many jobs the worker runs at once, 1 by default.
@@ -199,6 +204,8 @@ func (h *Mantle) Register(app *laravel.Registrar) error {
 	if len(s.queues) == 0 {
 		s.queues = []string{cmp.Or(conn.Queue, "default")}
 	}
+
+	app.Commands(&keyCommand{})
 
 	h.sockets.direct = s.direct
 	if s.sockets && h.sockets.configure(cfg) {

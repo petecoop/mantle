@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -232,6 +233,28 @@ func TestTheEnvironmentOverridesTheOptions(t *testing.T) {
 	}
 	if s.connection != "database" {
 		t.Fatalf("connection = %q, want the default, database", s.connection)
+	}
+}
+
+func TestTheWorkersConnectionAndQueuesAreSetSeparately(t *testing.T) {
+	path := database(t)
+	sync := map[string]string{"QUEUE_CONNECTION": "sync"}
+	for name, test := range map[string]struct {
+		options    []Option
+		connection string
+		queues     []string
+	}{
+		"connection": {[]Option{WorkerConnection("database")}, "database", []string{"default"}},
+		"queues":     {[]Option{WorkerQueues("high", "default")}, "sync", []string{"high", "default"}},
+		"both":       {[]Option{WorkerQueues("high", "default"), WorkerConnection("database")}, "database", []string{"high", "default"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := New(test.options...)
+			newApp(t, path, h, sync)
+			if s := h.current(); s.connection != test.connection || !slices.Equal(s.queues, test.queues) {
+				t.Errorf("got %s %v, want %s %v", s.connection, s.queues, test.connection, test.queues)
+			}
+		})
 	}
 }
 

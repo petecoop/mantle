@@ -20,7 +20,7 @@ type channel struct {
 	name string
 	kind kind
 	// caches reports whether the channel replays its latest event to each new
-	// subscriber, and cached is that event.
+	// subscriber, and cached is that event, kept while anyone subscribes.
 	caches bool
 	cached []byte
 
